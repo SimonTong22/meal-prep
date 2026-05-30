@@ -154,7 +154,10 @@
 
 <div class="app-header">
   <h1 class="app-title"><span class="emoji">🍲</span>Meal Prep</h1>
-  <span class="sync-status" id="syncStatus"><span class="dot"></span><span id="syncStatusText">Connecting…</span></span>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <button class="btn btn-small" id="containersBtn">⚖ Containers</button>
+    <span class="sync-status" id="syncStatus"><span class="dot"></span><span id="syncStatusText">Connecting…</span></span>
+  </div>
 </div>
 
 <nav class="tabs" id="tabs">
@@ -189,7 +192,7 @@ const FRIDGE_DAYS = 5;
 // ============================================================================
 const STORAGE_KEY = 'meal_prep_v1';
 function emptyState() {
-  return { ingredients: [], recipes: [], batches: [], plan: { selected: [] }, groceryChecked: {} };
+  return { ingredients: [], recipes: [], batches: [], containers: [], plan: { selected: [] }, groceryChecked: {} };
 }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function todayISO() { return new Date().toISOString().slice(0, 10); }
@@ -203,6 +206,7 @@ function normalize(s) {
   if (s.plan.sunday || s.plan.wednesday) { s.plan.selected = [...(s.plan.sunday || []), ...(s.plan.wednesday || [])]; delete s.plan.sunday; delete s.plan.wednesday; }
   s.plan.selected = s.plan.selected || [];
   s.groceryChecked = s.groceryChecked || {};
+  s.containers = s.containers || [];
   return s;
 }
 
@@ -526,6 +530,7 @@ function recomputeDraftTotals(draft, opts) {
       } else box.innerHTML = `<div class="tiny">Enter cooked weight to get per-100g density.</div>`;
     }
   }
+  if (opts && typeof opts.onChange === 'function') opts.onChange();
 }
 function wireIngredientLines(draft, opts) {
   const rerender = () => {
@@ -602,11 +607,25 @@ function openRecipeModal(existing) {
 }
 
 function openCookModal(recipe) {
-  const draft = { name: recipe.name, items: (recipe.lastConfig || []).map(x => ({ ...x })), cookedWeight: '' };
+  const draft = { name: recipe.name, items: (recipe.lastConfig || []).map(x => ({ ...x })), cookedWeight: '', useContainer: false, containerId: '', grossWeight: '' };
   if (draft.items.length === 0) draft.items.push({ ingredientId: '', grams: '' });
+  const containerOpts = state.containers.map(c => `<option value="${c.id}">${esc(c.name)} (${fmt0(c.weight)}g)</option>`).join('');
   openModal('Cook: ' + esc(recipe.name), `
     <p class="muted" style="margin-top:0;">Prefilled from last time. Swap ingredients, tweak amounts, weigh the batch.</p>
-    <div class="field"><label>Ingredients</label>${ingredientLinesHTML(draft, { cooked: true })}</div>
+    <div class="field"><label>Ingredients</label>${ingredientLinesHTML(draft, {})}</div>
+    <div class="field"><label>Cooked batch weight</label>
+      <label style="display:flex;align-items:center;gap:6px;text-transform:none;font-weight:500;cursor:pointer;margin-bottom:8px;">
+        <input type="checkbox" id="useContainer" style="width:auto;"> Weighed in a container (subtract tare)
+      </label>
+      <div id="containerArea" style="display:none;">
+        ${state.containers.length
+          ? `<select id="containerSel" style="margin-bottom:8px;">${containerOpts}</select>`
+          : '<div class="tiny" style="margin-bottom:8px;">No containers saved yet — add them via ⚖ Containers (top right).</div>'}
+        <input id="grossWeight" type="text" inputmode="decimal" placeholder="gross weight (food + container) g" style="margin-bottom:8px;">
+      </div>
+      <input id="cookedNet" type="text" inputmode="decimal" placeholder="cooked weight g">
+      <div class="totals-box" id="per100Box" style="background:#eef6f1;margin-top:8px;"></div>
+    </div>
     <div class="field"><label>Notes (optional)</label><input id="cookNotes" placeholder="came out great / too salty / etc."></div>
   `, () => {
     const items = draft.items.filter(it => it.ingredientId && (parseFloat(it.grams) || 0) > 0);
@@ -616,13 +635,89 @@ function openCookModal(recipe) {
       items, cookedWeight: draft.cookedWeight || '', notes: document.getElementById('cookNotes').value.trim(),
     };
     state.batches.unshift(batch);
-    // update recipe lastConfig to this cook
     const idx = state.recipes.findIndex(r => r.id === recipe.id);
     if (idx >= 0) state.recipes[idx].lastConfig = items.map(x => ({ ...x }));
     save();
     currentTab = 'log'; render(); return true;
   }, null, 'Save batch');
-  wireIngredientLines(draft, { cooked: true });
+
+  const refreshPer100 = () => {
+    let net;
+    if (draft.useContainer) {
+      const cont = state.containers.find(c => c.id === draft.containerId);
+      const gross = parseFloat(draft.grossWeight) || 0;
+      net = cont && gross > 0 ? gross - cont.weight : 0;
+      const cn = document.getElementById('cookedNet');
+      if (cn) cn.value = net > 0 ? fmt(net) : '';
+    } else {
+      net = parseFloat(document.getElementById('cookedNet').value) || 0;
+    }
+    draft.cookedWeight = net > 0 ? net : '';
+    const m = configMacros(draft.items);
+    const box = document.getElementById('per100Box');
+    if (net > 0) {
+      const p = emptyMacros(); for (const k of MACRO_KEYS) p[k] = m[k] / net * 100;
+      box.innerHTML = `<div class="big">Per 100g cooked: ${macroStr(p)}</div>${draft.useContainer ? `<div class="tiny">net ${fmt(net)}g (gross − tare)</div>` : ''}`;
+    } else box.innerHTML = `<div class="tiny">Enter cooked weight to get per-100g density.</div>`;
+  };
+
+  wireIngredientLines(draft, { onChange: refreshPer100 });
+
+  document.getElementById('useContainer').addEventListener('change', e => {
+    draft.useContainer = e.target.checked;
+    document.getElementById('containerArea').style.display = e.target.checked ? '' : 'none';
+    const cn = document.getElementById('cookedNet');
+    cn.readOnly = e.target.checked;
+    cn.style.background = e.target.checked ? 'var(--card-soft)' : '';
+    const cs = document.getElementById('containerSel');
+    if (cs) draft.containerId = cs.value;
+    refreshPer100();
+  });
+  const cs = document.getElementById('containerSel');
+  if (cs) { draft.containerId = cs.value; cs.addEventListener('change', e => { draft.containerId = e.target.value; refreshPer100(); }); }
+  const gw = document.getElementById('grossWeight');
+  if (gw) gw.addEventListener('input', e => { draft.grossWeight = e.target.value; refreshPer100(); });
+  document.getElementById('cookedNet').addEventListener('input', () => { if (!draft.useContainer) refreshPer100(); });
+  refreshPer100();
+}
+
+function openContainersModal() {
+  const listHTML = () => state.containers.length
+    ? state.containers.map(c => `
+      <div class="row" style="margin-bottom:8px;gap:8px;">
+        <input data-cont-name="${c.id}" value="${esc(c.name)}" style="flex:1;">
+        <input data-cont-weight="${c.id}" type="text" inputmode="decimal" value="${c.weight}" style="max-width:90px;">
+        <span class="tiny">g</span>
+        <button class="ing-remove" data-cont-del="${c.id}" title="Delete">×</button>
+      </div>`).join('')
+    : '<div class="muted" style="padding:4px 0;">No containers yet. Add your pots/pans below.</div>';
+  openModal('⚖ Containers (tare weights)', `
+    <p class="muted" style="margin-top:0;">Weigh each empty pot/pan/tray once and save it here. In the cook screen, pick one + enter the gross weight and the app subtracts the tare.</p>
+    <div id="contList">${listHTML()}</div>
+    <div class="row" style="gap:8px;margin-top:12px;border-top:1px solid var(--border);padding-top:12px;">
+      <input id="newContName" placeholder="name (e.g. Dutch oven)" style="flex:1;">
+      <input id="newContWeight" type="text" inputmode="decimal" placeholder="weight" style="max-width:90px;">
+      <button class="btn btn-small btn-primary" id="addContBtn">Add</button>
+    </div>
+  `, () => { save(); return true; }, null, 'Done');
+
+  const wireList = () => {
+    document.querySelectorAll('[data-cont-name]').forEach(i => i.addEventListener('input', e => { const c = state.containers.find(x => x.id === e.target.dataset.contName); if (c) c.name = e.target.value; }));
+    document.querySelectorAll('[data-cont-weight]').forEach(i => i.addEventListener('input', e => { const c = state.containers.find(x => x.id === e.target.dataset.contWeight); if (c) c.weight = parseFloat(e.target.value) || 0; }));
+    document.querySelectorAll('[data-cont-del]').forEach(b => b.addEventListener('click', e => { state.containers = state.containers.filter(x => x.id !== e.target.dataset.contDel); save(); document.getElementById('contList').innerHTML = listHTML(); wireList(); }));
+  };
+  wireList();
+  document.getElementById('addContBtn').addEventListener('click', () => {
+    const name = document.getElementById('newContName').value.trim();
+    const weight = parseFloat(document.getElementById('newContWeight').value) || 0;
+    if (!name || weight <= 0) { alert('Enter a name and a weight'); return; }
+    state.containers.push({ id: uid(), name, weight });
+    save();
+    document.getElementById('newContName').value = '';
+    document.getElementById('newContWeight').value = '';
+    document.getElementById('contList').innerHTML = listHTML();
+    wireList();
+  });
 }
 
 // ============================================================================
@@ -899,6 +994,7 @@ function wireView() {
 }
 
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { currentTab = t.dataset.tab; render(); }));
+document.getElementById('containersBtn').addEventListener('click', () => openContainersModal());
 
 // ============================================================================
 // INIT
