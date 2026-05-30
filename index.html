@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Meal Prep</title>
+
+<meta name="theme-color" content="#1a8a5a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Meals">
+<link rel="manifest" href='data:application/manifest+json,{"name":"Meal Prep","short_name":"Meals","start_url":"./","display":"standalone","background_color":"%23f5f5f7","theme_color":"%231a8a5a","icons":[{"src":"data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%3Crect width=%22512%22 height=%22512%22 rx=%2296%22 fill=%22%231a8a5a%22/%3E%3Ctext x=%22256%22 y=%22350%22 text-anchor=%22middle%22 font-size=%22260%22%3E%F0%9F%8D%B2%3C/text%3E%3C/svg%3E","sizes":"any","type":"image/svg+xml"}]}'>
+<link rel="apple-touch-icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><rect width="180" height="180" rx="32" fill="%231a8a5a"/><text x="90" y="125" text-anchor="middle" font-size="96">🍲</text></svg>'>
+
+<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+
+<style>
+  :root {
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --card-soft: #fafafa;
+    --border: #e5e5ea;
+    --border-strong: #d2d2d7;
+    --text: #1d1d1f;
+    --text-secondary: #6e6e73;
+    --text-tertiary: #8e8e93;
+    --accent: #1a8a5a;
+    --accent-soft: #e3f4ec;
+    --danger: #ff3b30;
+    --warn: #ff9500;
+    --shadow: 0 1px 2px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.05);
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg); color: var(--text); margin: 0; font-size: 14px; line-height: 1.45;
+  }
+  .app-header {
+    position: sticky; top: 0; background: var(--card); border-bottom: 1px solid var(--border);
+    padding: 12px 20px; display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; z-index: 100; flex-wrap: wrap;
+  }
+  .app-title { margin: 0; font-size: 17px; font-weight: 600; }
+  .app-title .emoji { margin-right: 6px; }
+
+  .sync-status {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary);
+    padding: 4px 10px; border-radius: 12px; background: var(--card-soft); border: 1px solid var(--border);
+  }
+  .sync-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-tertiary); }
+  .sync-status.synced .dot { background: var(--accent); }
+  .sync-status.syncing .dot { background: var(--warn); animation: pulse 1.2s infinite; }
+  .sync-status.offline .dot, .sync-status.error .dot { background: var(--danger); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  .tabs {
+    background: var(--card); border-bottom: 1px solid var(--border); padding: 0 12px;
+    display: flex; gap: 2px; overflow-x: auto; position: sticky; top: 49px; z-index: 99;
+  }
+  .tab {
+    appearance: none; background: none; border: none; border-bottom: 2px solid transparent;
+    padding: 12px 14px; cursor: pointer; color: var(--text-secondary); font-family: inherit;
+    font-size: 13px; font-weight: 500; white-space: nowrap;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  main { padding: 18px 16px 60px; max-width: 900px; margin: 0 auto; }
+
+  .view-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .view-title { margin: 0; font-size: 20px; font-weight: 600; }
+
+  .btn {
+    appearance: none; border: 1px solid var(--border-strong); background: var(--card); color: var(--text);
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer;
+    font-family: inherit; transition: background .15s;
+  }
+  .btn:hover { background: var(--card-soft); }
+  .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn-primary:hover { background: #156e48; }
+  .btn-danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+  .btn-small { padding: 5px 10px; font-size: 12px; }
+  .btn-ghost { border-color: transparent; background: transparent; color: var(--accent); }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px; margin-bottom: 10px; box-shadow: var(--shadow);
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .muted { color: var(--text-secondary); font-size: 12px; }
+  .tiny { color: var(--text-tertiary); font-size: 11px; }
+  .pill {
+    display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 10px; font-weight: 600;
+    background: var(--accent-soft); color: var(--accent); margin-left: 6px;
+  }
+  .pill.pantry { background: #fff4e0; color: #b06f00; }
+  .pill.section { background: #eef0f2; color: var(--text-secondary); }
+
+  .macro-line { font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
+  .macro-line b { color: var(--text); font-weight: 600; }
+
+  input, select, textarea {
+    appearance: none; border: 1px solid var(--border); background: var(--card); border-radius: 8px;
+    padding: 8px 10px; font-size: 14px; font-family: inherit; width: 100%;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  label { font-size: 11px; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; display: block; margin-bottom: 4px; }
+  .field { margin-bottom: 12px; }
+  .grid-macros { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+
+  .empty { text-align: center; color: var(--text-secondary); padding: 40px 16px; }
+
+  /* Ingredient line (recipe/cook editor) */
+  .ing-line { display: grid; grid-template-columns: 1fr 90px 28px; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .ing-line select { font-size: 13px; }
+  .ing-line .grams { text-align: center; }
+  .ing-remove { background: none; border: none; color: var(--danger); font-size: 18px; cursor: pointer; padding: 0; }
+
+  /* Modal */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: flex-start; justify-content: center; z-index: 200; overflow-y: auto; padding: 24px 12px; }
+  .modal-backdrop.open { display: flex; }
+  .modal { background: var(--card); border-radius: 14px; padding: 20px; max-width: 520px; width: 100%; box-shadow: var(--shadow); margin: auto 0; }
+  .modal h2 { margin: 0 0 14px; font-size: 18px; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+  .totals-box { background: var(--accent-soft); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+  .totals-box .big { font-size: 15px; font-weight: 700; color: var(--accent); }
+
+  .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+  .seg button { appearance: none; border: none; background: var(--card); padding: 6px 12px; font-size: 12px; font-family: inherit; cursor: pointer; color: var(--text-secondary); }
+  .seg button.active { background: var(--accent); color: #fff; }
+
+  .grocery-section-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--text-secondary); margin: 16px 0 6px; }
+  .grocery-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; background: var(--card); }
+  .grocery-item.checked { opacity: .5; }
+  .grocery-item.checked .gi-name { text-decoration: line-through; }
+  .grocery-check { width: 22px; height: 22px; flex-shrink: 0; }
+  .gi-name { flex: 1; font-weight: 500; }
+  .gi-amount { color: var(--text-secondary); font-size: 12px; }
+
+  .fridge-banner { background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; padding: 4px 0; margin: 6px 0; }
+
+  .copy-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 300; }
+  .copy-toast.show { opacity: 1; }
+
+  @media (max-width: 600px) {
+    .app-header { padding: 10px 14px; }
+    main { padding: 14px 12px 60px; }
+    .grid-macros { grid-template-columns: repeat(3, 1fr); }
+    input, select, textarea { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app-header">
+  <h1 class="app-title"><span class="emoji">🍲</span>Meal Prep</h1>
+  <span class="sync-status" id="syncStatus"><span class="dot"></span><span id="syncStatusText">Connecting…</span></span>
+</div>
+
+<nav class="tabs" id="tabs">
+  <button class="tab active" data-tab="log">Log / Eat</button>
+  <button class="tab" data-tab="recipes">Recipes</button>
+  <button class="tab" data-tab="ingredients">Ingredients</button>
+  <button class="tab" data-tab="plan">Plan</button>
+  <button class="tab" data-tab="grocery">Grocery</button>
+</nav>
+
+<main id="main"></main>
+
+<div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modalBox"></div></div>
+<div class="copy-toast" id="copyToast">Copied</div>
+
+<script>
+// ============================================================================
+// CONFIG
+// ============================================================================
+const SUPABASE_URL = 'https://ztrthunswtpvkvrmwvba.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_rRQHgR2mZoXk1OinLnbwdA_FOHdeXGB';
+const TABLE = 'meal_state';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const SECTIONS = ['Produce', 'Protein', 'Grains', 'Dairy', 'Pantry', 'Frozen', 'Other'];
+const MACRO_KEYS = ['cal', 'protein', 'fat', 'carbs', 'fiber'];
+const MACRO_LABEL = { cal: 'Cal', protein: 'P', fat: 'F', carbs: 'C', fiber: 'Fiber' };
+const FRIDGE_DAYS = 5;
+
+// ============================================================================
+// STATE
+// ============================================================================
+const STORAGE_KEY = 'meal_prep_v1';
+function emptyState() {
+  return { ingredients: [], recipes: [], batches: [], plan: { selected: [] }, groceryChecked: {} };
+}
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function todayISO() { return new Date().toISOString().slice(0, 10); }
+
+function normalize(s) {
+  s = Object.assign(emptyState(), s || {});
+  s.ingredients = s.ingredients || [];
+  s.recipes = s.recipes || [];
+  s.batches = s.batches || [];
+  s.plan = s.plan || { selected: [] };
+  if (s.plan.sunday || s.plan.wednesday) { s.plan.selected = [...(s.plan.sunday || []), ...(s.plan.wednesday || [])]; delete s.plan.sunday; delete s.plan.wednesday; }
+  s.plan.selected = s.plan.selected || [];
+  s.groceryChecked = s.groceryChecked || {};
+  return s;
+}
+
+let state = loadLocal();
+let currentTab = 'log';
+let lastRemoteUpdate = null, pendingTimer = null, suppressEcho = false;
+
+function loadLocal() {
+  try { const r = localStorage.getItem(STORAGE_KEY); return r ? normalize(JSON.parse(r)) : emptyState(); }
+  catch (e) { return emptyState(); }
+}
+function saveLocal() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {} }
+
+// ============================================================================
+// SYNC
+// ============================================================================
+function setSync(status, text) {
+  const el = document.getElementById('syncStatus');
+  el.className = 'sync-status ' + status;
+  document.getElementById('syncStatusText').textContent = text;
+}
+async function cloudLoad() {
+  setSync('syncing', 'Loading…');
+  try {
+    const { data, error } = await sb.from(TABLE).select('*').eq('id', 1).single();
+    if (error) throw error;
+    if (data && data.data && Object.keys(data.data).length) {
+      state = normalize(data.data);
+      lastRemoteUpdate = data.updated_at;
+      saveLocal();
+    } else {
+      await cloudPush();
+    }
+    setSync('synced', 'Synced');
+  } catch (e) {
+    console.error('cloudLoad', e);
+    setSync('offline', 'Offline (local)');
+  }
+}
+async function cloudPush() {
+  if (!navigator.onLine) { setSync('offline', 'Offline — will retry'); return; }
+  setSync('syncing', 'Saving…');
+  try {
+    suppressEcho = true;
+    const now = new Date().toISOString();
+    const { error } = await sb.from(TABLE).update({ data: state, updated_at: now }).eq('id', 1);
+    if (error) throw error;
+    lastRemoteUpdate = now;
+    setSync('synced', 'Synced');
+  } catch (e) {
+    console.error('cloudPush', e);
+    setSync('error', 'Save failed — will retry');
+    suppressEcho = false;
+  }
+}
+function save() {
+  saveLocal();
+  if (pendingTimer) clearTimeout(pendingTimer);
+  setSync('syncing', 'Saving…');
+  pendingTimer = setTimeout(() => { pendingTimer = null; cloudPush(); }, 600);
+}
+function subscribe() {
+  sb.channel('meal_state_ch').on('postgres_changes',
+    { event: 'UPDATE', schema: 'public', table: TABLE, filter: 'id=eq.1' },
+    (payload) => {
+      if (suppressEcho) { suppressEcho = false; return; }
+      const row = payload.new;
+      if (!row || (lastRemoteUpdate && new Date(row.updated_at) <= new Date(lastRemoteUpdate))) return;
+      state = normalize(row.data);
+      lastRemoteUpdate = row.updated_at;
+      saveLocal();
+      if (!document.getElementById('modalBackdrop').classList.contains('open')) render();
+    }).subscribe();
+}
+window.addEventListener('online', () => cloudPush());
+window.addEventListener('offline', () => setSync('offline', 'Offline (local)'));
+
+// ============================================================================
+// MACRO MATH
+// ============================================================================
+function emptyMacros() { return { cal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 }; }
+function ingredientById(id) { return state.ingredients.find(i => i.id === id); }
+function recipeById(id) { return state.recipes.find(r => r.id === id); }
+
+// macros for a list of {ingredientId, grams}
+function configMacros(items) {
+  const m = emptyMacros();
+  for (const it of items) {
+    const ing = ingredientById(it.ingredientId);
+    if (!ing) continue;
+    const f = (parseFloat(it.grams) || 0) / 100;
+    for (const k of MACRO_KEYS) m[k] += (ing.per100[k] || 0) * f;
+  }
+  return m;
+}
+function configWeight(items) { return items.reduce((s, it) => s + (parseFloat(it.grams) || 0), 0); }
+
+const OZ_TO_G = 28.3495;
+function servingGrams(size, unit) { return (parseFloat(size) || 0) * (unit === 'oz' ? OZ_TO_G : 1); }
+function computePer100(servingMacros, size, unit) {
+  const g = servingGrams(size, unit); const p = emptyMacros();
+  if (g > 0) for (const k of MACRO_KEYS) p[k] = (servingMacros[k] || 0) / g * 100;
+  return p;
+}
+
+function batchTotal(b) { return configMacros(b.items); }
+function batchPer100(b) {
+  const total = batchTotal(b);
+  const w = parseFloat(b.cookedWeight) || 0;
+  if (!w) return null;
+  const p = emptyMacros();
+  for (const k of MACRO_KEYS) p[k] = total[k] / w * 100;
+  return p;
+}
+function fmt(n) { return Math.round((n || 0) * 10) / 10; }
+function fmt0(n) { return Math.round(n || 0); }
+function macroStr(m) {
+  return `${fmt0(m.cal)} cal | ${fmt(m.protein)}P | ${fmt(m.fat)}F | ${fmt(m.carbs)}C | ${fmt(m.fiber)} fiber`;
+}
+function macroLineHTML(m) {
+  return `<span class="macro-line"><b>${fmt0(m.cal)}</b> cal · <b>${fmt(m.protein)}</b>P · ${fmt(m.fat)}F · ${fmt(m.carbs)}C · ${fmt(m.fiber)} fib</span>`;
+}
+function proteinDensity(m) { return m.cal > 0 ? m.protein / m.cal * 100 : 0; } // g protein per 100 cal
+function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ============================================================================
+// RENDER DISPATCH
+// ============================================================================
+function render() {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === currentTab));
+  const main = document.getElementById('main');
+  if (currentTab === 'log') main.innerHTML = renderLog();
+  else if (currentTab === 'recipes') main.innerHTML = renderRecipes();
+  else if (currentTab === 'ingredients') main.innerHTML = renderIngredients();
+  else if (currentTab === 'plan') main.innerHTML = renderPlan();
+  else if (currentTab === 'grocery') main.innerHTML = renderGrocery();
+  wireView();
+}
+
+// ============================================================================
+// INGREDIENTS TAB
+// ============================================================================
+let ingredientSort = 'name';
+function renderIngredients() {
+  let list = [...state.ingredients];
+  if (ingredientSort === 'protein') list.sort((a, b) => proteinDensity(b.per100) - proteinDensity(a.per100));
+  else list.sort((a, b) => a.name.localeCompare(b.name));
+
+  const rows = list.length ? list.map(i => `
+    <div class="card">
+      <div class="row">
+        <div>
+          <strong>${esc(i.name)}</strong>
+          <span class="pill section">${esc(i.section || 'Other')}</span>
+          ${i.pantry ? '<span class="pill pantry">pantry</span>' : ''}
+          <div class="macro-line">per 100g: <b>${fmt0(i.per100.cal)}</b> cal · <b>${fmt(i.per100.protein)}</b>P · ${fmt(i.per100.fat)}F · ${fmt(i.per100.carbs)}C · ${fmt(i.per100.fiber)} fib · <span class="tiny">${fmt(proteinDensity(i.per100))}g P/100cal</span></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button class="btn btn-small" data-edit-ing="${i.id}">Edit</button>
+        </div>
+      </div>
+    </div>`).join('') : '<div class="empty">No ingredients yet. Add your staples — chicken, oats, rice, etc.</div>';
+
+  return `
+    <div class="view-header">
+      <h2 class="view-title">Ingredients</h2>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <div class="seg" id="ingSort">
+          <button data-sort="name" class="${ingredientSort==='name'?'active':''}">A-Z</button>
+          <button data-sort="protein" class="${ingredientSort==='protein'?'active':''}">Protein density</button>
+        </div>
+        <button class="btn btn-primary" id="addIngBtn">+ Ingredient</button>
+      </div>
+    </div>
+    ${rows}`;
+}
+
+function openIngredientModal(existing) {
+  const i = existing || { id: null, name: '', section: 'Protein', pantry: false };
+  // backward-compat: old ingredients may have only per100
+  const serving = i.serving || { size: 100, unit: 'g' };
+  const sMac = i.servingMacros || i.per100 || emptyMacros();
+  openModal(existing ? 'Edit ingredient' : 'New ingredient', `
+    <div class="field"><label>Name</label><input id="ingName" value="${esc(i.name)}" placeholder="e.g. Chicken breast"></div>
+    <div class="field"><label>Store section</label>
+      <select id="ingSection">${SECTIONS.map(s => `<option ${s===(i.section||'Other')?'selected':''}>${s}</option>`).join('')}</select>
+    </div>
+    <div class="field"><label>Serving size (from the label)</label>
+      <div style="display:flex;gap:8px;">
+        <input id="servSize" type="text" inputmode="decimal" value="${serving.size||''}" placeholder="e.g. 85" style="flex:1;">
+        <select id="servUnit" style="max-width:90px;">
+          <option value="g" ${serving.unit==='g'?'selected':''}>g</option>
+          <option value="oz" ${serving.unit==='oz'?'selected':''}>oz</option>
+        </select>
+      </div>
+      <div class="tiny" style="margin-top:4px;">Enter the label's serving as printed. (Already have per-100g? Set serving = 100 g.)</div>
+    </div>
+    <div class="field"><label>Macros per serving (as printed on the label)</label>
+      <div class="grid-macros">
+        ${MACRO_KEYS.map(k => `<div><label style="text-transform:none;font-weight:500;">${MACRO_LABEL[k]}</label><input id="ing_${k}" type="text" inputmode="decimal" value="${sMac[k]||''}" placeholder="0"></div>`).join('')}
+      </div>
+    </div>
+    <div class="totals-box" id="ingPer100Preview"></div>
+    <div class="field"><label style="display:inline-flex;align-items:center;gap:8px;text-transform:none;font-weight:500;cursor:pointer;">
+      <input type="checkbox" id="ingPantry" ${i.pantry?'checked':''} style="width:auto;"> Pantry staple (always have — excluded from grocery list)
+    </label></div>
+  `, () => {
+    const name = document.getElementById('ingName').value.trim();
+    if (!name) { alert('Name required'); return false; }
+    const size = document.getElementById('servSize').value;
+    const unit = document.getElementById('servUnit').value;
+    if (servingGrams(size, unit) <= 0) { alert('Enter a serving size greater than 0'); return false; }
+    const servingMacros = emptyMacros();
+    for (const k of MACRO_KEYS) servingMacros[k] = parseFloat(document.getElementById('ing_' + k).value) || 0;
+    const obj = {
+      id: i.id || uid(), name,
+      section: document.getElementById('ingSection').value,
+      pantry: document.getElementById('ingPantry').checked,
+      serving: { size: parseFloat(size) || 0, unit },
+      servingMacros,
+      per100: computePer100(servingMacros, size, unit),
+    };
+    if (i.id) { const idx = state.ingredients.findIndex(x => x.id === i.id); state.ingredients[idx] = obj; }
+    else state.ingredients.push(obj);
+    save(); render(); return true;
+  }, existing ? () => { // delete
+    if (confirm('Delete this ingredient?')) {
+      state.ingredients = state.ingredients.filter(x => x.id !== i.id);
+      save(); render(); closeModal();
+    }
+  } : null);
+
+  // live per-100g preview
+  const updatePreview = () => {
+    const size = document.getElementById('servSize').value;
+    const unit = document.getElementById('servUnit').value;
+    const sm = emptyMacros();
+    for (const k of MACRO_KEYS) sm[k] = parseFloat(document.getElementById('ing_' + k).value) || 0;
+    const g = servingGrams(size, unit);
+    const box = document.getElementById('ingPer100Preview');
+    if (g > 0) {
+      const p = computePer100(sm, size, unit);
+      box.innerHTML = `<div class="big">→ Per 100g: ${macroStr(p)}</div><div class="tiny">${fmt(g)}g serving${unit==='oz'?` = ${size} oz`:''}</div>`;
+    } else box.innerHTML = `<div class="tiny">Enter serving size + macros to see the per-100g conversion.</div>`;
+  };
+  ['servSize', 'servUnit', ...MACRO_KEYS.map(k => 'ing_' + k)].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.addEventListener('input', updatePreview); el.addEventListener('change', updatePreview); }
+  });
+  updatePreview();
+}
+
+// ============================================================================
+// RECIPES TAB
+// ============================================================================
+function renderRecipes() {
+  const rows = state.recipes.length ? state.recipes.map(r => {
+    const m = configMacros(r.lastConfig || []);
+    const summary = (r.lastConfig || []).map(it => { const ing = ingredientById(it.ingredientId); return ing ? `${esc(ing.name)} ${fmt0(it.grams)}g` : ''; }).filter(Boolean).join(' · ');
+    return `
+      <div class="card">
+        <div class="row">
+          <div style="min-width:0;">
+            <strong>${esc(r.name)}</strong>
+            ${macroLineHTML(m)}
+            <div class="tiny" style="margin-top:4px;">${summary || 'no ingredients yet'}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
+            <button class="btn btn-small" data-dup-recipe="${r.id}" title="Duplicate">Dup</button>
+            <button class="btn btn-small" data-edit-recipe="${r.id}">Edit</button>
+            <button class="btn btn-small btn-primary" data-cook="${r.id}">Cook</button>
+          </div>
+        </div>
+      </div>`;
+  }).join('') : '<div class="empty">No recipes yet. Add one and build it from your ingredients.</div>';
+
+  return `
+    <div class="view-header">
+      <h2 class="view-title">Recipes</h2>
+      <button class="btn btn-primary" id="addRecipeBtn">+ Recipe</button>
+    </div>
+    ${state.ingredients.length ? '' : '<div class="card muted">Tip: add some ingredients first — recipes are built from them.</div>'}
+    ${rows}`;
+}
+
+// Shared ingredient-line editor used by recipe edit + cook flow.
+// draft = { name, items:[{ingredientId,grams}], cookedWeight? }
+function ingredientLinesHTML(draft, opts) {
+  opts = opts || {};
+  const options = state.ingredients.slice().sort((a,b)=>a.name.localeCompare(b.name));
+  const lines = draft.items.map((it, idx) => `
+    <div class="ing-line">
+      <select data-line-ing="${idx}">
+        <option value="">— pick ingredient —</option>
+        ${options.map(o => `<option value="${o.id}" ${o.id===it.ingredientId?'selected':''}>${esc(o.name)}</option>`).join('')}
+      </select>
+      <input class="grams" data-line-grams="${idx}" type="text" inputmode="decimal" value="${it.grams||''}" placeholder="g">
+      <button class="ing-remove" data-line-remove="${idx}" title="Remove">×</button>
+    </div>`).join('');
+  return `
+    <div id="ingLines">${lines}</div>
+    <button class="btn btn-small" id="addLineBtn" style="margin-top:4px;">+ Add ingredient</button>
+    <div class="totals-box" id="draftTotals"></div>
+    ${opts.cooked ? `
+      <div class="field"><label>Cooked batch weight (g) — weigh the whole finished dish</label>
+      <input id="cookedWeight" type="text" inputmode="decimal" value="${draft.cookedWeight||''}" placeholder="e.g. 1240"></div>
+      <div class="totals-box" id="per100Box" style="background:#eef6f1;"></div>` : ''}`;
+}
+function recomputeDraftTotals(draft, opts) {
+  const m = configMacros(draft.items);
+  const rawW = configWeight(draft.items);
+  const tb = document.getElementById('draftTotals');
+  if (tb) tb.innerHTML = `<div class="big">Total: ${macroStr(m)}</div><div class="tiny">raw weight ${fmt0(rawW)}g</div>`;
+  if (opts && opts.cooked) {
+    const box = document.getElementById('per100Box');
+    const w = parseFloat(draft.cookedWeight) || 0;
+    if (box) {
+      if (w > 0) {
+        const p = emptyMacros(); for (const k of MACRO_KEYS) p[k] = m[k] / w * 100;
+        box.innerHTML = `<div class="big">Per 100g cooked: ${macroStr(p)}</div>`;
+      } else box.innerHTML = `<div class="tiny">Enter cooked weight to get per-100g density.</div>`;
+    }
+  }
+}
+function wireIngredientLines(draft, opts) {
+  const rerender = () => {
+    document.getElementById('ingLines').parentElement.querySelector('#ingLines').outerHTML = ingredientLinesHTMLOnly(draft);
+    bindLineEvents();
+    recomputeDraftTotals(draft, opts);
+  };
+  function ingredientLinesHTMLOnly(d) {
+    const options = state.ingredients.slice().sort((a,b)=>a.name.localeCompare(b.name));
+    const lines = d.items.map((it, idx) => `
+      <div class="ing-line">
+        <select data-line-ing="${idx}">
+          <option value="">— pick ingredient —</option>
+          ${options.map(o => `<option value="${o.id}" ${o.id===it.ingredientId?'selected':''}>${esc(o.name)}</option>`).join('')}
+        </select>
+        <input class="grams" data-line-grams="${idx}" type="text" inputmode="decimal" value="${it.grams||''}" placeholder="g">
+        <button class="ing-remove" data-line-remove="${idx}" title="Remove">×</button>
+      </div>`).join('');
+    return `<div id="ingLines">${lines}</div>`;
+  }
+  function bindLineEvents() {
+    document.querySelectorAll('[data-line-ing]').forEach(sel => sel.addEventListener('change', e => {
+      draft.items[+e.target.dataset.lineIng].ingredientId = e.target.value;
+      recomputeDraftTotals(draft, opts);
+    }));
+    document.querySelectorAll('[data-line-grams]').forEach(inp => inp.addEventListener('input', e => {
+      draft.items[+e.target.dataset.lineGrams].grams = e.target.value;
+      recomputeDraftTotals(draft, opts);
+    }));
+    document.querySelectorAll('[data-line-remove]').forEach(btn => btn.addEventListener('click', e => {
+      draft.items.splice(+e.target.dataset.lineRemove, 1); rerender();
+    }));
+  }
+  bindLineEvents();
+  document.getElementById('addLineBtn').addEventListener('click', () => { draft.items.push({ ingredientId: '', grams: '' }); rerender(); });
+  if (opts && opts.cooked) {
+    const cw = document.getElementById('cookedWeight');
+    if (cw) cw.addEventListener('input', e => { draft.cookedWeight = e.target.value; recomputeDraftTotals(draft, opts); });
+  }
+  recomputeDraftTotals(draft, opts);
+}
+
+function openRecipeModal(existing) {
+  const draft = existing
+    ? { name: existing.name, items: (existing.lastConfig || []).map(x => ({ ...x })) }
+    : { name: '', items: [{ ingredientId: '', grams: '' }] };
+  openModal(existing ? 'Edit recipe' : 'New recipe', `
+    <div class="field"><label>Recipe name</label><input id="recipeName" value="${esc(draft.name)}" placeholder="e.g. Pasta Bolognese"></div>
+    <div class="field"><label>Ingredients <span class="tiny" style="text-transform:none;">(amounts are your typical / last-made — editable every cook)</span></label>
+      ${ingredientLinesHTML(draft, {})}
+    </div>
+    <div class="row" style="margin-top:6px;">
+      <button class="btn btn-small" id="scaleBtn">Scale all…</button>
+      <span class="tiny">Scale multiplies every amount (e.g. 1.5× a bigger batch)</span>
+    </div>
+  `, () => {
+    const name = document.getElementById('recipeName').value.trim();
+    if (!name) { alert('Name required'); return false; }
+    const items = draft.items.filter(it => it.ingredientId && (parseFloat(it.grams) || 0) > 0);
+    const obj = { id: existing ? existing.id : uid(), name, lastConfig: items };
+    if (existing) { const idx = state.recipes.findIndex(r => r.id === existing.id); state.recipes[idx] = obj; }
+    else state.recipes.push(obj);
+    save(); render(); return true;
+  }, existing ? () => {
+    if (confirm('Delete this recipe?')) { state.recipes = state.recipes.filter(r => r.id !== existing.id); save(); render(); closeModal(); }
+  } : null);
+  wireIngredientLines(draft, {});
+  document.getElementById('scaleBtn').addEventListener('click', () => {
+    const f = parseFloat(prompt('Scale factor (e.g. 1.5 or 0.5):', '1.5'));
+    if (!f || f <= 0) return;
+    draft.items.forEach(it => { if (it.grams) it.grams = fmt(parseFloat(it.grams) * f); });
+    closeModal(); openRecipeModal({ id: existing ? existing.id : null, name: draft.name, lastConfig: draft.items });
+  });
+}
+
+function openCookModal(recipe) {
+  const draft = { name: recipe.name, items: (recipe.lastConfig || []).map(x => ({ ...x })), cookedWeight: '' };
+  if (draft.items.length === 0) draft.items.push({ ingredientId: '', grams: '' });
+  openModal('Cook: ' + esc(recipe.name), `
+    <p class="muted" style="margin-top:0;">Prefilled from last time. Swap ingredients, tweak amounts, weigh the batch.</p>
+    <div class="field"><label>Ingredients</label>${ingredientLinesHTML(draft, { cooked: true })}</div>
+    <div class="field"><label>Notes (optional)</label><input id="cookNotes" placeholder="came out great / too salty / etc."></div>
+  `, () => {
+    const items = draft.items.filter(it => it.ingredientId && (parseFloat(it.grams) || 0) > 0);
+    if (!items.length) { alert('Add at least one ingredient'); return false; }
+    const batch = {
+      id: uid(), recipeId: recipe.id, recipeName: recipe.name, date: todayISO(),
+      items, cookedWeight: draft.cookedWeight || '', notes: document.getElementById('cookNotes').value.trim(),
+    };
+    state.batches.unshift(batch);
+    // update recipe lastConfig to this cook
+    const idx = state.recipes.findIndex(r => r.id === recipe.id);
+    if (idx >= 0) state.recipes[idx].lastConfig = items.map(x => ({ ...x }));
+    save();
+    currentTab = 'log'; render(); return true;
+  }, null, 'Save batch');
+  wireIngredientLines(draft, { cooked: true });
+}
+
+// ============================================================================
+// LOG / EAT TAB
+// ============================================================================
+function renderLog() {
+  if (!state.batches.length) return `
+    <div class="view-header"><h2 class="view-title">Log / Eat</h2></div>
+    <div class="empty">No batches cooked yet. Go to <b>Recipes</b> → Cook to log a batch, then come here to portion it out.</div>`;
+
+  const cutoff = new Date(Date.now() - FRIDGE_DAYS * 864e5).toISOString().slice(0, 10);
+  const fridge = state.batches.filter(b => b.date >= cutoff);
+  const older = state.batches.filter(b => b.date < cutoff);
+
+  const card = (b) => {
+    const total = batchTotal(b);
+    const per100 = batchPer100(b);
+    return `
+      <div class="card">
+        <div class="row">
+          <div><strong>${esc(b.recipeName)}</strong> <span class="tiny">${b.date}</span>
+            <div class="macro-line">${per100 ? `per 100g: <b>${fmt0(per100.cal)}</b> cal · <b>${fmt(per100.protein)}</b>P · ${fmt(per100.fat)}F · ${fmt(per100.carbs)}C · ${fmt(per100.fiber)} fib` : '<span class="tiny">no cooked weight — per-100g unavailable</span>'}</div>
+            ${b.notes ? `<div class="tiny">💬 ${esc(b.notes)}</div>` : ''}
+          </div>
+          <button class="btn btn-small" data-del-batch="${b.id}" title="Delete">🗑</button>
+        </div>
+        ${per100 ? `<div data-eat="${b.id}" style="margin-top:10px;"></div>` : ''}
+      </div>`;
+  };
+
+  return `
+    <div class="view-header"><h2 class="view-title">Log / Eat</h2></div>
+    ${fridge.length ? `<div class="fridge-banner">🧊 In the fridge (last ${FRIDGE_DAYS} days)</div>${fridge.map(card).join('')}` : ''}
+    ${older.length ? `<div class="fridge-banner" style="background:#eef0f2;color:var(--text-secondary);">Older batches</div>${older.map(card).join('')}` : ''}`;
+}
+
+function renderEatWidget(container, batch) {
+  const per100 = batchPer100(batch);
+  if (!per100) return;
+  container.innerHTML = `
+    <div class="seg" data-eat-mode>
+      <button data-mode="grams" class="active">By grams</button>
+      <button data-mode="target">By target</button>
+    </div>
+    <div data-eat-body style="margin-top:8px;"></div>`;
+  const body = container.querySelector('[data-eat-body]');
+  let mode = 'grams';
+  function renderBody() {
+    if (mode === 'grams') {
+      body.innerHTML = `
+        <div class="row" style="gap:8px;">
+          <input data-grams type="text" inputmode="decimal" placeholder="grams eaten" style="max-width:140px;">
+          <div data-result class="muted" style="flex:1;"></div>
+        </div>
+        <button class="btn btn-small" data-copy style="margin-top:8px;display:none;">📋 Copy macros</button>`;
+    } else {
+      body.innerHTML = `
+        <div class="row" style="gap:8px;flex-wrap:wrap;">
+          <select data-target-macro style="max-width:120px;">
+            <option value="protein">Protein</option><option value="cal">Calories</option>
+            <option value="carbs">Carbs</option><option value="fat">Fat</option><option value="fiber">Fiber</option>
+          </select>
+          <input data-target-val type="text" inputmode="decimal" placeholder="target" style="max-width:100px;">
+          <div data-result class="muted" style="flex:1;"></div>
+        </div>
+        <button class="btn btn-small" data-copy style="margin-top:8px;display:none;">📋 Copy macros</button>`;
+    }
+    bindBody();
+  }
+  let lastMacros = null;
+  function showResult(grams) {
+    const resEl = body.querySelector('[data-result]');
+    const copyBtn = body.querySelector('[data-copy]');
+    if (!grams || grams <= 0) { resEl.textContent = ''; copyBtn.style.display = 'none'; lastMacros = null; return; }
+    const m = emptyMacros(); for (const k of MACRO_KEYS) m[k] = per100[k] * grams / 100;
+    lastMacros = m;
+    resEl.innerHTML = `<b>${fmt0(grams)}g</b> → ${macroStr(m)}`;
+    copyBtn.style.display = '';
+  }
+  function bindBody() {
+    if (mode === 'grams') {
+      body.querySelector('[data-grams]').addEventListener('input', e => showResult(parseFloat(e.target.value)));
+    } else {
+      const recompute = () => {
+        const macro = body.querySelector('[data-target-macro]').value;
+        const val = parseFloat(body.querySelector('[data-target-val]').value);
+        if (!val || !per100[macro]) { showResult(0); return; }
+        showResult(val / per100[macro] * 100);
+      };
+      body.querySelector('[data-target-macro]').addEventListener('change', recompute);
+      body.querySelector('[data-target-val]').addEventListener('input', recompute);
+    }
+    body.querySelector('[data-copy]').addEventListener('click', () => {
+      if (lastMacros) { copyToClipboard(macroStr(lastMacros)); }
+    });
+  }
+  container.querySelectorAll('[data-eat-mode] button').forEach(b => b.addEventListener('click', () => {
+    mode = b.dataset.mode;
+    container.querySelectorAll('[data-eat-mode] button').forEach(x => x.classList.toggle('active', x === b));
+    renderBody();
+  }));
+  renderBody();
+}
+
+function copyToClipboard(text) {
+  const done = () => { const t = document.getElementById('copyToast'); t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  else fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta); done();
+}
+
+// ============================================================================
+// PLAN TAB
+// ============================================================================
+function renderPlan() {
+  const picks = state.plan.selected || [];
+  const items = picks.length ? picks.map((p, idx) => {
+    const r = recipeById(p.recipeId);
+    const m = configMacros(p.config || []);
+    return `<div class="card"><div class="row">
+      <div><strong>${esc(r ? r.name : 'deleted recipe')}</strong>${macroLineHTML(m)}</div>
+      <button class="btn btn-small btn-danger" data-unplan="${idx}">Remove</button>
+    </div></div>`;
+  }).join('') : '<div class="muted" style="padding:6px 2px;">No meals selected yet.</div>';
+  return `
+    <div class="view-header"><h2 class="view-title">Meals to Prep</h2>
+      <div style="display:flex;gap:8px;">
+        ${picks.length ? '<button class="btn btn-small" id="clearPlanBtn">Clear</button>' : ''}
+        <button class="btn btn-small btn-primary" id="addPlanBtn">+ Add meal</button>
+      </div></div>
+    <p class="muted" style="margin-top:0;">Select what you're prepping this session (swap ingredients if needed). The <b>Grocery</b> tab builds the shopping list from these. After you shop + prep, hit Clear and select the next session's meals.</p>
+    ${items}`;
+}
+
+function openPlanPicker() {
+  if (!state.recipes.length) { alert('Add some recipes first.'); return; }
+  openModal('Add meal to prep', `
+    <p class="muted" style="margin-top:0;">Pick a recipe. Swap ingredients for this session before it hits the grocery list.</p>
+    <div class="field"><label>Recipe</label><select id="planRecipe">${state.recipes.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div>
+    <div id="planSwaps"></div>
+  `, () => {
+    const rid = document.getElementById('planRecipe').value;
+    const draft = window._planDraft;
+    const config = draft.items.filter(it => it.ingredientId && (parseFloat(it.grams) || 0) > 0);
+    state.plan.selected.push({ recipeId: rid, config });
+    save(); render(); return true;
+  }, null, 'Add');
+  const buildSwaps = () => {
+    const r = recipeById(document.getElementById('planRecipe').value);
+    const draft = { items: (r.lastConfig || []).map(x => ({ ...x })) };
+    window._planDraft = draft;
+    const host = document.getElementById('planSwaps');
+    host.innerHTML = `<div class="field"><label>Ingredients for this week (swap if needed)</label>${ingredientLinesHTML(draft, {})}</div>`;
+    wireIngredientLines(draft, {});
+  };
+  document.getElementById('planRecipe').addEventListener('change', buildSwaps);
+  buildSwaps();
+}
+
+// ============================================================================
+// GROCERY TAB
+// ============================================================================
+function renderGrocery() {
+  // aggregate ingredient grams across selected meals, skipping pantry staples
+  const agg = {}; // ingredientId -> grams
+  for (const p of state.plan.selected || []) {
+    for (const it of p.config || []) {
+      const ing = ingredientById(it.ingredientId);
+      if (!ing || ing.pantry) continue;
+      agg[it.ingredientId] = (agg[it.ingredientId] || 0) + (parseFloat(it.grams) || 0);
+    }
+  }
+  const ids = Object.keys(agg);
+  if (!ids.length) return `
+    <div class="view-header"><h2 class="view-title">Grocery List</h2></div>
+    <div class="empty">Plan some recipes (Plan tab) and your grocery list builds here automatically.<br><span class="tiny">Pantry staples are excluded.</span></div>`;
+
+  // group by section
+  const bySection = {};
+  for (const id of ids) {
+    const ing = ingredientById(id);
+    const sec = ing.section || 'Other';
+    (bySection[sec] = bySection[sec] || []).push({ ing, grams: agg[id] });
+  }
+  const checkedCount = ids.filter(id => state.groceryChecked[id]).length;
+  const sectionsHTML = SECTIONS.filter(s => bySection[s]).map(sec => `
+    <div class="grocery-section-title">${sec}</div>
+    ${bySection[sec].sort((a,b)=>a.ing.name.localeCompare(b.ing.name)).map(({ing, grams}) => `
+      <div class="grocery-item ${state.groceryChecked[ing.id] ? 'checked' : ''}">
+        <input type="checkbox" class="grocery-check" data-gcheck="${ing.id}" ${state.groceryChecked[ing.id] ? 'checked' : ''}>
+        <span class="gi-name">${esc(ing.name)}</span>
+        <span class="gi-amount">${fmt0(grams)} g</span>
+      </div>`).join('')}`).join('');
+
+  return `
+    <div class="view-header"><h2 class="view-title">Grocery List</h2>
+      <button class="btn btn-small" id="clearChecksBtn">Clear checks</button></div>
+    <p class="muted" style="margin-top:0;">${ids.length} items · ${checkedCount} checked · pantry staples excluded</p>
+    ${sectionsHTML}`;
+}
+
+// ============================================================================
+// MODAL
+// ============================================================================
+let modalSave = null;
+function openModal(title, bodyHTML, onSave, onDelete, saveLabel) {
+  modalSave = onSave;
+  const box = document.getElementById('modalBox');
+  box.innerHTML = `<h2>${title}</h2><div>${bodyHTML}</div>
+    <div class="modal-actions">
+      ${onDelete ? '<button class="btn btn-danger" id="modalDelete" style="margin-right:auto;">Delete</button>' : ''}
+      <button class="btn" id="modalCancel">Cancel</button>
+      <button class="btn btn-primary" id="modalOk">${saveLabel || 'Save'}</button>
+    </div>`;
+  document.getElementById('modalBackdrop').classList.add('open');
+  document.getElementById('modalCancel').addEventListener('click', closeModal);
+  document.getElementById('modalOk').addEventListener('click', () => { if (!modalSave || modalSave() !== false) closeModal(); });
+  if (onDelete) document.getElementById('modalDelete').addEventListener('click', onDelete);
+}
+function closeModal() { document.getElementById('modalBackdrop').classList.remove('open'); modalSave = null; }
+document.getElementById('modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
+
+// ============================================================================
+// EVENT WIRING (per-view, after render)
+// ============================================================================
+function wireView() {
+  // ingredients
+  const addIng = document.getElementById('addIngBtn');
+  if (addIng) addIng.addEventListener('click', () => openIngredientModal(null));
+  document.querySelectorAll('[data-edit-ing]').forEach(b => b.addEventListener('click', () => openIngredientModal(ingredientById(b.dataset.editIng))));
+  const ingSort = document.getElementById('ingSort');
+  if (ingSort) ingSort.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { ingredientSort = b.dataset.sort; render(); }));
+
+  // recipes
+  const addRec = document.getElementById('addRecipeBtn');
+  if (addRec) addRec.addEventListener('click', () => openRecipeModal(null));
+  document.querySelectorAll('[data-edit-recipe]').forEach(b => b.addEventListener('click', () => openRecipeModal(recipeById(b.dataset.editRecipe))));
+  document.querySelectorAll('[data-cook]').forEach(b => b.addEventListener('click', () => openCookModal(recipeById(b.dataset.cook))));
+  document.querySelectorAll('[data-dup-recipe]').forEach(b => b.addEventListener('click', () => {
+    const r = recipeById(b.dataset.dupRecipe); if (!r) return;
+    state.recipes.push({ id: uid(), name: r.name + ' (copy)', lastConfig: (r.lastConfig || []).map(x => ({ ...x })) });
+    save(); render();
+  }));
+
+  // log / eat
+  document.querySelectorAll('[data-eat]').forEach(el => {
+    const batch = state.batches.find(x => x.id === el.dataset.eat);
+    if (batch) renderEatWidget(el, batch);
+  });
+  document.querySelectorAll('[data-del-batch]').forEach(b => b.addEventListener('click', () => {
+    if (confirm('Delete this batch?')) { state.batches = state.batches.filter(x => x.id !== b.dataset.delBatch); save(); render(); }
+  }));
+
+  // plan
+  const addPlanBtn = document.getElementById('addPlanBtn');
+  if (addPlanBtn) addPlanBtn.addEventListener('click', () => openPlanPicker());
+  const clearPlanBtn = document.getElementById('clearPlanBtn');
+  if (clearPlanBtn) clearPlanBtn.addEventListener('click', () => { if (confirm('Clear all selected meals?')) { state.plan.selected = []; save(); render(); } });
+  document.querySelectorAll('[data-unplan]').forEach(b => b.addEventListener('click', () => {
+    state.plan.selected.splice(+b.dataset.unplan, 1); save(); render();
+  }));
+
+  // grocery
+  document.querySelectorAll('[data-gcheck]').forEach(c => c.addEventListener('change', e => {
+    state.groceryChecked[e.target.dataset.gcheck] = e.target.checked; save();
+    e.target.closest('.grocery-item').classList.toggle('checked', e.target.checked);
+  }));
+  const clearChecks = document.getElementById('clearChecksBtn');
+  if (clearChecks) clearChecks.addEventListener('click', () => { state.groceryChecked = {}; save(); render(); });
+}
+
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { currentTab = t.dataset.tab; render(); }));
+
+// ============================================================================
+// INIT
+// ============================================================================
+render();
+setSync('syncing', 'Connecting…');
+cloudLoad().then(() => { render(); subscribe(); });
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
