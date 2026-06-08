@@ -104,6 +104,7 @@
   }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   label { font-size: 11px; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; display: block; margin-bottom: 4px; }
+  .fieldlabel { font-size: 11px; color: var(--text-secondary); font-weight: 600; margin: 2px 0; }
   .field { margin-bottom: 12px; }
   .grid-macros { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 
@@ -323,6 +324,12 @@ function batchPer100(b) {
 }
 function fmt(n) { return Math.round((n || 0) * 10) / 10; }
 function fmt0(n) { return Math.round(n || 0); }
+function fmtDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso + 'T00:00:00');
+  if (isNaN(d)) return iso;
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
 function macroStr(m) {
   return `${fmt0(m.cal)} cal | ${fmt(m.protein)}P | ${fmt(m.fat)}F | ${fmt(m.carbs)}C | ${fmt(m.fiber)} fiber`;
 }
@@ -433,7 +440,13 @@ function openIngredientModal(existing) {
     else state.ingredients.push(obj);
     save(); render(); return true;
   }, existing ? () => { // delete
-    if (confirm('Delete this ingredient?')) {
+    const inRecipes = state.recipes.filter(r => (r.lastConfig || []).some(it => it.ingredientId === i.id)).map(r => r.name);
+    const inBatches = state.batches.some(b => (b.items || []).some(it => it.ingredientId === i.id));
+    let msg = 'Delete this ingredient?';
+    if (inRecipes.length || inBatches) {
+      msg = `"${i.name}" is used in ${inRecipes.length ? inRecipes.length + ' recipe(s)' : ''}${inRecipes.length && inBatches ? ' and ' : ''}${inBatches ? 'past batches' : ''}. Deleting it will leave those macros incomplete. Delete anyway?`;
+    }
+    if (confirm(msg)) {
       state.ingredients = state.ingredients.filter(x => x.id !== i.id);
       save(); render(); closeModal();
     }
@@ -619,11 +632,13 @@ function openCookModal(recipe) {
       </label>
       <div id="containerArea" style="display:none;">
         ${state.containers.length
-          ? `<select id="containerSel" style="margin-bottom:8px;">${containerOpts}</select>`
+          ? `<div class="fieldlabel">Container</div><select id="containerSel" style="margin-bottom:8px;">${containerOpts}</select>`
           : '<div class="tiny" style="margin-bottom:8px;">No containers saved yet — add them via ⚖ Containers (top right).</div>'}
-        <input id="grossWeight" type="text" inputmode="decimal" placeholder="gross weight (food + container) g" style="margin-bottom:8px;">
+        <div class="fieldlabel">Gross weight (food + container), g</div>
+        <input id="grossWeight" type="text" inputmode="decimal" placeholder="e.g. 4600" style="margin-bottom:8px;">
       </div>
-      <input id="cookedNet" type="text" inputmode="decimal" placeholder="cooked weight g">
+      <div class="fieldlabel" id="netLabel">Cooked weight, g</div>
+      <input id="cookedNet" type="text" inputmode="decimal" placeholder="e.g. 600">
       <div class="totals-box" id="per100Box" style="background:#eef6f1;margin-top:8px;"></div>
     </div>
     <div class="field"><label>Notes (optional)</label><input id="cookNotes" placeholder="came out great / too salty / etc."></div>
@@ -666,6 +681,7 @@ function openCookModal(recipe) {
   document.getElementById('useContainer').addEventListener('change', e => {
     draft.useContainer = e.target.checked;
     document.getElementById('containerArea').style.display = e.target.checked ? '' : 'none';
+    document.getElementById('netLabel').textContent = e.target.checked ? 'Net cooked weight (auto = gross − tare), g' : 'Cooked weight, g';
     const cn = document.getElementById('cookedNet');
     cn.readOnly = e.target.checked;
     cn.style.background = e.target.checked ? 'var(--card-soft)' : '';
@@ -726,7 +742,12 @@ function openContainersModal() {
 function renderLog() {
   if (!state.batches.length) return `
     <div class="view-header"><h2 class="view-title">Log / Eat</h2></div>
-    <div class="empty">No batches cooked yet. Go to <b>Recipes</b> → Cook to log a batch, then come here to portion it out.</div>`;
+    <div class="empty" style="text-align:left;max-width:460px;margin:30px auto;">
+      <p style="text-align:center;font-weight:600;margin-bottom:16px;">No batches yet — here's how to start:</p>
+      <p>1. <b>Ingredients</b> tab → add your staples (chicken, rice, oats…) straight from the nutrition label.</p>
+      <p>2. <b>Recipes</b> tab → build a recipe from those ingredients.</p>
+      <p>3. <b>Recipes → Cook</b> → log a batch + its cooked weight. It shows up here, and you portion it out by grams all week.</p>
+    </div>`;
 
   const cutoff = new Date(Date.now() - FRIDGE_DAYS * 864e5).toISOString().slice(0, 10);
   const fridge = state.batches.filter(b => b.date >= cutoff);
@@ -738,7 +759,7 @@ function renderLog() {
     return `
       <div class="card">
         <div class="row">
-          <div><strong>${esc(b.recipeName)}</strong> <span class="tiny">${b.date}</span>
+          <div><strong>${esc(b.recipeName)}</strong> <span class="tiny">${fmtDate(b.date)}</span>
             <div class="macro-line">${per100 ? `per 100g: <b>${fmt0(per100.cal)}</b> cal · <b>${fmt(per100.protein)}</b>P · ${fmt(per100.fat)}F · ${fmt(per100.carbs)}C · ${fmt(per100.fiber)} fib` : '<span class="tiny">no cooked weight — per-100g unavailable</span>'}</div>
             ${b.notes ? `<div class="tiny">💬 ${esc(b.notes)}</div>` : ''}
           </div>
@@ -884,9 +905,8 @@ function openPlanPicker() {
 // ============================================================================
 // GROCERY TAB
 // ============================================================================
-function renderGrocery() {
-  // aggregate ingredient grams across selected meals, skipping pantry staples
-  const agg = {}; // ingredientId -> grams
+function groceryAgg() {
+  const agg = {};
   for (const p of state.plan.selected || []) {
     for (const it of p.config || []) {
       const ing = ingredientById(it.ingredientId);
@@ -894,6 +914,26 @@ function renderGrocery() {
       agg[it.ingredientId] = (agg[it.ingredientId] || 0) + (parseFloat(it.grams) || 0);
     }
   }
+  return agg;
+}
+function buildGroceryText() {
+  const agg = groceryAgg();
+  const ids = Object.keys(agg);
+  if (!ids.length) return 'Grocery list is empty.';
+  const bySection = {};
+  for (const id of ids) { const ing = ingredientById(id); (bySection[ing.section || 'Other'] = bySection[ing.section || 'Other'] || []).push({ ing, grams: agg[id] }); }
+  let out = 'GROCERY LIST\n';
+  for (const sec of SECTIONS) {
+    if (!bySection[sec]) continue;
+    out += `\n${sec.toUpperCase()}\n`;
+    bySection[sec].sort((a, b) => a.ing.name.localeCompare(b.ing.name)).forEach(({ ing, grams }) => { out += `- ${ing.name}: ${fmt0(grams)}g\n`; });
+  }
+  return out.trim();
+}
+
+function renderGrocery() {
+  // aggregate ingredient grams across selected meals, skipping pantry staples
+  const agg = groceryAgg();
   const ids = Object.keys(agg);
   if (!ids.length) return `
     <div class="view-header"><h2 class="view-title">Grocery List</h2></div>
@@ -918,7 +958,10 @@ function renderGrocery() {
 
   return `
     <div class="view-header"><h2 class="view-title">Grocery List</h2>
-      <button class="btn btn-small" id="clearChecksBtn">Clear checks</button></div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-small" id="copyGroceryBtn">📋 Copy list</button>
+        <button class="btn btn-small" id="clearChecksBtn">Clear checks</button>
+      </div></div>
     <p class="muted" style="margin-top:0;">${ids.length} items · ${checkedCount} checked · pantry staples excluded</p>
     ${sectionsHTML}`;
 }
@@ -991,6 +1034,8 @@ function wireView() {
   }));
   const clearChecks = document.getElementById('clearChecksBtn');
   if (clearChecks) clearChecks.addEventListener('click', () => { state.groceryChecked = {}; save(); render(); });
+  const copyGrocery = document.getElementById('copyGroceryBtn');
+  if (copyGrocery) copyGrocery.addEventListener('click', () => copyToClipboard(buildGroceryText()));
 }
 
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { currentTab = t.dataset.tab; render(); }));
